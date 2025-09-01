@@ -1,0 +1,7 @@
+# build artefacts
+/czfix
+*.exe
+*.dll
+*.dylib
+*.so
+# dependency cache
