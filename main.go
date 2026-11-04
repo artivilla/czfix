@@ -24,9 +24,10 @@ import (
 */
 
 const (
-	groqURL = "https://api.groq.com/openai/v1/chat/completions"
-	model   = "openai/gpt-oss-120b"
-	timeout = 20 * time.Second
+	groqURL   = "https://api.groq.com/openai/v1/chat/completions"
+	model     = "openai/gpt-oss-120b"
+	openaiURL = "https://api.openai.com/v1/chat/completions"
+	timeout   = 20 * time.Second
 )
 
 /* ---------- Chat completion payload structs ---------- */
@@ -44,13 +45,28 @@ type choice struct {
 }
 type chatResponse struct{ Choices []choice }
 
-/* ---------- Ask Groq and return the line ---------- */
-func convert(ctx context.Context, token, sentence string) (string, error) {
+type apiConfig struct {
+	url, model, token string
+}
+
+func loadConfig() (apiConfig, error) {
+	// Preserve Groq as the default when both providers have credentials.
+	if token := os.Getenv("GROQ_API_KEY"); token != "" {
+		return apiConfig{groqURL, model, token}, nil
+	}
+	if token := os.Getenv("OPENAI_API_KEY"); token != "" {
+		return apiConfig{openaiURL, "gpt-4.1-mini", token}, nil
+	}
+	return apiConfig{}, errors.New("env GROQ_API_KEY or OPENAI_API_KEY not set")
+}
+
+/* ---------- Ask the configured provider and return the line ---------- */
+func convert(ctx context.Context, config apiConfig, sentence string) (string, error) {
 	sys := `Return ONLY one Conventional-Commit subject line.
 Allowed types: feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert.`
 
 	reqBody := chatRequest{
-		Model:       model,
+		Model:       config.model,
 		Temperature: 0,
 		Messages: []map[string]interface{}{
 			{"role": "system", "content": sys},
@@ -59,14 +75,14 @@ Allowed types: feat, fix, docs, style, refactor, perf, test, build, ci, chore, r
 	}
 	j, err := json.Marshal(reqBody)
 	if err != nil {
-		return "", fmt.Errorf("encode Groq request: %w", err)
+		return "", fmt.Errorf("encode chat request: %w", err)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, groqURL, strings.NewReader(string(j)))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, config.url, strings.NewReader(string(j)))
 	if err != nil {
-		return "", fmt.Errorf("create Groq request: %w", err)
+		return "", fmt.Errorf("create chat request: %w", err)
 	}
-	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Authorization", "Bearer "+config.token)
 	req.Header.Set("Content-Type", "application/json")
 
 	// Use the default transport so system proxy and TLS settings are respected.
@@ -78,18 +94,18 @@ Allowed types: feat, fix, docs, style, refactor, perf, test, build, ci, chore, r
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
-		return "", fmt.Errorf("read Groq response: %w", err)
+		return "", fmt.Errorf("read chat response: %w", err)
 	}
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return "", fmt.Errorf("Groq API returned %s: %s", resp.Status, strings.TrimSpace(string(body)))
+		return "", fmt.Errorf("chat API returned %s: %s", resp.Status, strings.TrimSpace(string(body)))
 	}
 
 	var res chatResponse
 	if err := json.Unmarshal(body, &res); err != nil {
-		return "", fmt.Errorf("decode Groq response: %w", err)
+		return "", fmt.Errorf("decode chat response: %w", err)
 	}
 	if len(res.Choices) == 0 {
-		return "", fmt.Errorf("Groq response contained no choices: %s", strings.TrimSpace(string(body)))
+		return "", fmt.Errorf("chat response contained no choices: %s", strings.TrimSpace(string(body)))
 	}
 	content := strings.TrimSpace(res.Choices[0].Message.Content)
 	if content == "" {
@@ -105,15 +121,15 @@ func main() {
 	}
 
 	sentence := strings.Join(os.Args[1:], " ")
-	token := os.Getenv("GROQ_API_KEY")
-	if token == "" {
-		log.Fatal("env GROQ_API_KEY not set")
+	config, err := loadConfig()
+	if err != nil {
+		log.Fatal(err)
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
-	out, err := convert(ctx, token, sentence)
+	out, err := convert(ctx, config, sentence)
 	if err != nil {
 		log.Fatalf("czfix error: %v", err)
 	}
