@@ -1,12 +1,12 @@
 # czfix
 
-A simple CLI tool that converts free-form commit messages into [Conventional Commits](https://www.conventionalcommits.org/) format using AI assistance.
+A simple CLI tool that converts free-form commit messages into [Conventional Commits](https://www.conventionalcommits.org/) format and commits staged changes using Git.
 
 ## What makes czfix different
 
-Unlike other commit message tools, **czfix doesn't generate commit messages from scratch**. Instead, it takes your existing commit message and reformats it into proper Conventional Commits format. This approach gives you full control over the content while ensuring consistent formatting.
+czfix takes your description, formats it as a Conventional Commit subject, then runs `git commit -m` with that subject. Stage the changes you want committed before running it.
 
-czfix is focused and lightweight - it doesn't handle changelog generation, version bumping, or other git workflow automation. It simply helps you manually write commits with AI-assisted formatting.
+czfix commits only what Git has staged; it does not stage files for you.
 
 ## Installation
 
@@ -15,36 +15,44 @@ Build from source:
 go build -ldflags "-s -w" -o czfix
 ```
 
-## Usage
-
-Set your OpenAI API key:
+To replace the executable on your PATH:
 ```bash
-export OPENAI_API_KEY="your-api-key-here"
+go build -ldflags "-s -w" -o "$HOME/.local/bin/czfix"
 ```
 
-Convert a free-form commit message:
+Check which executable your shell uses with `command -v czfix`. To run the
+local build directly, use `./czfix`.
+
+## Usage
+
+Set your Groq API key:
+```bash
+export GROQ_API_KEY="your-api-key-here"
+```
+
+Commit staged changes with a generated message:
 ```bash
 czfix "fixed bright blue cars"
-# Output: fix: bright blue cars
+# Runs: git commit -m "fix: bright blue cars"
 
 czfix "added user authentication system"
-# Output: feat: add user authentication system
+# Runs: git commit -m "feat: add user authentication system"
 
 czfix "updated documentation for API endpoints"
-# Output: docs: update API endpoints documentation
+# Runs: git commit -m "docs: update API endpoints documentation"
 ```
 
 ## How it works
 
 1. You provide a natural language description of your changes
-2. czfix sends your message to GPT-4o-mini with specific instructions
+2. czfix sends your message to Groq's `openai/gpt-oss-120b` model with specific instructions
 3. The AI converts it to proper Conventional Commits format using standard types:
    - `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`
 
 ## Requirements
 
 - Go 1.24.5 or later
-- OpenAI API key set as `OPENAI_API_KEY` environment variable
+- Groq API key set as `GROQ_API_KEY` environment variable
 
 ## License
 
